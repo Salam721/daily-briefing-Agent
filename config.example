@@ -1,0 +1,20 @@
+# Copy this file to config.properties (which git ignores) and fill in the values.
+# Never put real secrets in this example file.
+
+# Step 1: Google Cloud (work Gmail and calendar)
+google.client.secret.path=
+google.token.dir=tokens/google
+
+# Step 2: Microsoft Entra (school Outlook)
+microsoft.client.id=
+microsoft.tenant.id=
+microsoft.token.dir=tokens/microsoft
+
+# Step 5: model API key
+model.api.key=
+
+# Step 3: local task database
+tasks.db.path=tasks.db
+
+# Your time zone, used to decide what counts as "today"
+timezone=America/New_York

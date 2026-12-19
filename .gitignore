@@ -1,0 +1,21 @@
+# Secrets: never commit these
+config.properties
+*.secret
+client_secret*.json
+credentials*.json
+tokens/
+.env
+
+# Local task database
+*.db
+*.sqlite
+*.sqlite3
+
+# Build output
+target/
+
+# IDE and OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
