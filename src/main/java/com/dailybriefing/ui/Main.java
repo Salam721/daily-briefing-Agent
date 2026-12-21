@@ -5,6 +5,8 @@ import com.dailybriefing.core.fetch.FetchException;
 import com.dailybriefing.core.fetch.Fetcher;
 import com.dailybriefing.core.google.GoogleAuth;
 import com.dailybriefing.core.google.GoogleCalendarFetcher;
+import com.dailybriefing.core.microsoft.MicrosoftAuth;
+import com.dailybriefing.core.microsoft.MicrosoftCalendarFetcher;
 import com.dailybriefing.core.model.Item;
 import com.dailybriefing.core.model.TagColor;
 import com.google.api.client.auth.oauth2.Credential;
@@ -18,13 +20,16 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Command line entry point. For now it only shows today's Google Calendar events,
- * oldest first, each with a colored tag. The ui package only calls into core, never
- * the other way around, so a voice interface can be added later without touching the logic.
+ * Command line entry point. Shows today's Google and Outlook calendar events in one
+ * timeline, earliest first, each with a colored tag. The ui package only calls into core,
+ * never the other way around, so a voice interface can be added later without touching the logic.
  */
 public class Main {
 
@@ -37,35 +42,51 @@ public class Main {
         AppConfig config = AppConfig.load(Path.of("config.properties"));
         ZoneId zone = ZoneId.of(config.get("timezone", "America/New_York"));
 
+        // Name -> fetcher. A source that is not set up yet is skipped.
+        Map<String, Fetcher> fetchers = new LinkedHashMap<>();
+
         NetHttpTransport transport = GoogleNetHttpTransport.newTrustedTransport();
         Credential credential = GoogleAuth.authorize(
                 transport,
                 Path.of(config.require("google.client.secret.path")),
                 Path.of(config.get("google.token.dir", "tokens/google")));
-
         Calendar calendar = new Calendar.Builder(transport, GsonFactory.getDefaultInstance(), credential)
                 .setApplicationName("Daily briefing")
                 .build();
+        fetchers.put("Google Calendar", new GoogleCalendarFetcher(calendar, zone));
 
-        Fetcher google = new GoogleCalendarFetcher(calendar, zone);
+        String microsoftClientId = config.get("microsoft.client.id", "");
+        if (microsoftClientId.isEmpty()) {
+            System.out.println("(Outlook skipped: microsoft.client.id is empty in config.properties)");
+        } else {
+            MicrosoftAuth microsoftAuth = new MicrosoftAuth(
+                    microsoftClientId,
+                    config.require("microsoft.tenant.id"),
+                    Path.of(config.get("microsoft.token.dir", "tokens/microsoft")));
+            fetchers.put("Outlook Calendar", new MicrosoftCalendarFetcher(microsoftAuth, zone));
+        }
 
         // "Today" is midnight to midnight in your own time zone.
         ZonedDateTime startOfDay = ZonedDateTime.now(zone).toLocalDate().atStartOfDay(zone);
         Instant from = startOfDay.toInstant();
         Instant to = startOfDay.plusDays(1).toInstant();
 
-        try {
-            List<Item> items = google.fetch(from, to);
-            items.sort(Comparator.comparing(Item::start));
-            if (items.isEmpty()) {
-                System.out.println("Nothing on your Google calendar today.");
+        List<Item> items = new ArrayList<>();
+        for (Map.Entry<String, Fetcher> entry : fetchers.entrySet()) {
+            try {
+                items.addAll(entry.getValue().fetch(from, to));
+            } catch (FetchException e) {
+                // One broken source should not hide the others.
+                System.err.println("Could not load " + entry.getKey() + ": " + e.getMessage());
             }
-            for (Item item : items) {
-                System.out.println(format(item, zone));
-            }
-        } catch (FetchException e) {
-            System.err.println(e.getMessage());
-            System.exit(1);
+        }
+
+        items.sort(Comparator.comparing(Item::start));
+        if (items.isEmpty()) {
+            System.out.println("Nothing on your calendars today.");
+        }
+        for (Item item : items) {
+            System.out.println(format(item, zone));
         }
     }
 
