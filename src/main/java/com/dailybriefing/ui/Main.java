@@ -3,17 +3,20 @@ package com.dailybriefing.ui;
 import com.dailybriefing.core.config.AppConfig;
 import com.dailybriefing.core.fetch.FetchException;
 import com.dailybriefing.core.fetch.Fetcher;
+import com.dailybriefing.core.google.GmailFetcher;
 import com.dailybriefing.core.google.GoogleAuth;
 import com.dailybriefing.core.google.GoogleCalendarFetcher;
 import com.dailybriefing.core.microsoft.MicrosoftAuth;
 import com.dailybriefing.core.microsoft.MicrosoftCalendarFetcher;
 import com.dailybriefing.core.model.Item;
+import com.dailybriefing.core.model.Kind;
 import com.dailybriefing.core.model.TagColor;
 import com.google.api.client.auth.oauth2.Credential;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.calendar.Calendar;
+import com.google.api.services.gmail.Gmail;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -27,9 +30,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Command line entry point. Shows today's Google and Outlook calendar events in one
- * timeline, earliest first, each with a colored tag. The ui package only calls into core,
- * never the other way around, so a voice interface can be added later without touching the logic.
+ * Command line entry point. Shows today's Google and Outlook calendar events, plus Gmail
+ * arrivals, in one timeline, earliest first, each with a colored tag. The ui package only
+ * calls into core, never the other way around, so a voice interface can be added later
+ * without touching the logic.
  */
 public class Main {
 
@@ -54,6 +58,11 @@ public class Main {
                 .setApplicationName("Daily briefing")
                 .build();
         fetchers.put("Google Calendar", new GoogleCalendarFetcher(calendar, zone));
+
+        Gmail gmail = new Gmail.Builder(transport, GsonFactory.getDefaultInstance(), credential)
+                .setApplicationName("Daily briefing")
+                .build();
+        fetchers.put("Gmail", new GmailFetcher(gmail));
 
         String microsoftClientId = config.get("microsoft.client.id", "");
         if (microsoftClientId.isEmpty()) {
@@ -83,7 +92,7 @@ public class Main {
 
         items.sort(Comparator.comparing(Item::start));
         if (items.isEmpty()) {
-            System.out.println("Nothing on your calendars today.");
+            System.out.println("Nothing on your calendars or in your inbox today.");
         }
         for (Item item : items) {
             System.out.println(format(item, zone));
@@ -94,6 +103,10 @@ public class Main {
         String color = item.tagColor() == TagColor.BLUE ? BLUE : ORANGE;
         String tag = color + "[" + item.source() + "]" + RESET;
         String start = TIME.format(item.start().atZone(zone));
+        if (item.kind() == Kind.EMAIL) {
+            // An email has one moment, when it arrived, so show a single time.
+            return tag + " " + start + "  " + item.title();
+        }
         String end = TIME.format(item.end().atZone(zone));
         return tag + " " + start + " - " + end + "  " + item.title();
     }
